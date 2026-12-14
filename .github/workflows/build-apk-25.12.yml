@@ -92,6 +92,7 @@ jobs:
               t, n = re.subn(pat, rep, t, count=1, flags=re.M)
               if n != 1:
                   raise SystemExit(f"Could not pin libubox: {pat}")
+          t += "\nCMAKE_OPTIONS += -DCMAKE_POLICY_VERSION_MINIMUM=3.5\n"
           mk.write_text(t)
           print("libubox pinned to 2025-07-23, ABI 20240329")
           PYEOF
