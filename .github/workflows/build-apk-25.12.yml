@@ -129,12 +129,16 @@ jobs:
           mkdir -p ../realip/artifacts
           find bin -type f -name 'uhttpd*.apk' -exec cp -t ../realip/artifacts/ {} +
           ls -l ../realip/artifacts/*.apk
-          APK="$(find ../realip/artifacts -maxdepth 1 -name 'uhttpd-*.apk' -print -quit)"
+          APK="$(find ../realip/artifacts -maxdepth 1 -name 'uhttpd-*.apk' ! -name 'uhttpd-mod-*' -print -quit)"
+          test -n "$APK"
           CHECK_DIR=../realip/artifacts/package-check
           mkdir -p "$CHECK_DIR"
-          tar -xzf "$APK" -C "$CHECK_DIR"
-          grep -qx 'pkgname = uhttpd' "$CHECK_DIR/.PKGINFO"
-          grep -qx 'arch = aarch64_cortex-a53' "$CHECK_DIR/.PKGINFO"
+          # OpenWrt 25.12 .apk is APK v3 (ADB), not gzip tar; extract with host apk-tools.
+          APK_BIN="$(find staging_dir/host -maxdepth 3 -type f -name apk -print -quit)"
+          test -n "$APK_BIN"
+          "$APK_BIN" extract --destination "$CHECK_DIR" "$APK"
+          file "$CHECK_DIR/usr/sbin/uhttpd"
+          readelf -h "$CHECK_DIR/usr/sbin/uhttpd" | grep -q 'AArch64'
           grep -Fq "option realip_enabled '0'" "$CHECK_DIR/etc/config/uhttpd"
           grep -Fq 'config_get_bool realip_enabled "$cfg" realip_enabled 0' "$CHECK_DIR/etc/init.d/uhttpd"
           strings "$CHECK_DIR/usr/sbin/uhttpd" | grep -F 'invalid trusted proxy address'
