@@ -108,7 +108,7 @@ jobs:
           APK_BIN="$(find sdk/staging_dir/host -maxdepth 3 -type f -name apk -print -quit)"
           test -n "$APK_BIN"
           mkdir -p artifacts/package-check
-          "$APK_BIN" extract --destination artifacts/package-check "$APK"
+          "$APK_BIN" extract --allow-untrusted --destination artifacts/package-check "$APK"
           file artifacts/package-check/usr/sbin/uhttpd
           strings artifacts/package-check/usr/sbin/uhttpd | grep -F 'x-forwarded-for'
           strings artifacts/package-check/usr/sbin/uhttpd | grep -F 'x-real-ip'
