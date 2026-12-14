@@ -83,15 +83,15 @@ jobs:
         working-directory: sdk
         run: |
           cat >> .config <<'EOF'
-          CONFIG_PACKAGE_uhttpd=m
+          CONFIG_PACKAGE_uhttpd=y
           CONFIG_PACKAGE_uhttpd-mod-lua=m
-          CONFIG_PACKAGE_uhttpd-mod-ubus=m
+          CONFIG_PACKAGE_uhttpd-mod-ubus=y
           CONFIG_PACKAGE_uhttpd-mod-ucode=m
           EOF
           make defconfig
-          grep -qx 'CONFIG_PACKAGE_uhttpd=m' .config
+          grep -qx 'CONFIG_PACKAGE_uhttpd=y' .config
           grep -qx 'CONFIG_PACKAGE_uhttpd-mod-lua=m' .config
-          grep -qx 'CONFIG_PACKAGE_uhttpd-mod-ubus=m' .config
+          grep -qx 'CONFIG_PACKAGE_uhttpd-mod-ubus=y' .config
           grep -qx 'CONFIG_PACKAGE_uhttpd-mod-ucode=m' .config
           grep -qx 'CONFIG_USE_APK=y' .config
           grep -qx 'CONFIG_TARGET_ARCH_PACKAGES="aarch64_cortex-a53"' .config
