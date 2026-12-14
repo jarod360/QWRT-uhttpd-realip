@@ -75,7 +75,9 @@ jobs:
         working-directory: sdk
         run: |
           ./scripts/feeds update base packages
-          ./scripts/feeds install libubox libubus lua ucode
+          ./scripts/feeds install libcrypt-compat ustream-ssl \
+            libubox libblobmsg-json libjson-script libjson-c \
+            libubus liblua libucode
 
       - name: Build uhttpd APK with SDK
         working-directory: sdk
@@ -88,6 +90,9 @@ jobs:
           EOF
           make defconfig
           grep -qx 'CONFIG_PACKAGE_uhttpd=m' .config
+          grep -qx 'CONFIG_PACKAGE_uhttpd-mod-lua=m' .config
+          grep -qx 'CONFIG_PACKAGE_uhttpd-mod-ubus=m' .config
+          grep -qx 'CONFIG_PACKAGE_uhttpd-mod-ucode=m' .config
           grep -qx 'CONFIG_USE_APK=y' .config
           grep -qx 'CONFIG_TARGET_ARCH_PACKAGES="aarch64_cortex-a53"' .config
           make package/uhttpd/compile V=s -j"$(nproc)"
