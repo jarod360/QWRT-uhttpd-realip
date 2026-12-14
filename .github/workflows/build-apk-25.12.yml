@@ -1,0 +1,170 @@
+name: Build uhttpd RealIP APK (OpenWrt 25.12)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+      - 'scripts/**'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout OpenWrt build system
+        uses: actions/checkout@v4
+        with:
+          repository: openwrt/openwrt
+          ref: openwrt-25.12
+          path: openwrt
+
+      - name: Checkout this project
+        uses: actions/checkout@v4
+        with:
+          path: realip
+
+      - name: Validate RealIP source patcher
+        run: python3 -m py_compile realip/scripts/apply_patch.py
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential clang flex bison g++ gawk gcc-multilib \
+            g++-multilib gettext git libncurses-dev libssl-dev \
+            python3 python3-setuptools rsync unzip \
+            zlib1g-dev file wget
+
+      - name: Pin uhttpd to the firmware source revision
+        working-directory: openwrt
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("package/network/services/uhttpd/Makefile")
+          s = p.read_text()
+          s, nd = re.subn(r"^PKG_SOURCE_DATE:=.*$", "PKG_SOURCE_DATE:=2026-08-03", s, count=1, flags=re.M)
+          s, nv = re.subn(r"^PKG_SOURCE_VERSION:=.*$", "PKG_SOURCE_VERSION:=60f64bec40c8113cf09815ec377761b1f4f95f22", s, count=1, flags=re.M)
+          if nd != 1 or nv != 1:
+              raise SystemExit("Could not pin uhttpd source revision")
+          s = "\n".join(line for line in s.splitlines()
+                        if not line.startswith("PKG_MIRROR_HASH:=")) + "\n"
+          if "PKG_SOURCE_VERSION:=60f64bec40c8113cf09815ec377761b1f4f95f22" not in s:
+              raise SystemExit("Could not pin the expected uhttpd source revision")
+          p.write_text(s)
+          PY
+
+      - name: Configure ARM64 Cortex-A53 target
+        working-directory: openwrt
+        run: |
+          cat > .config <<'EOF'
+          CONFIG_TARGET_qualcommax=y
+          CONFIG_TARGET_qualcommax_ipq807x=y
+          # OpenWrt 25.12+ uses apk as package manager; build .apk packages.
+          CONFIG_USE_APK=y
+          CONFIG_PACKAGE_uhttpd=m
+          CONFIG_PACKAGE_uhttpd-mod-lua=m
+          CONFIG_PACKAGE_uhttpd-mod-ubus=m
+          CONFIG_PACKAGE_uhttpd-mod-ucode=m
+          EOF
+          make defconfig
+          grep -qx 'CONFIG_USE_APK=y' .config
+          grep -qx 'CONFIG_TARGET_ARCH_PACKAGES="aarch64_cortex-a53"' .config
+
+      - name: Download sources
+        working-directory: openwrt
+        run: make package/network/services/uhttpd/download -j4
+
+      - name: Build host tools and target toolchain
+        working-directory: openwrt
+        run: |
+          set -o pipefail
+          make tools/install -j2 V=s 2>&1 | tee ../realip-host-tools.log
+          make toolchain/install -j1 V=s 2>&1 | tee ../realip-toolchain.log
+
+      - name: Apply real-IP changes and build packages
+        working-directory: openwrt
+        run: |
+          mkdir -p ../realip/artifacts
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("package/network/services/uhttpd/Makefile")
+          text = p.read_text()
+          anchor = "$(eval $(call BuildPackage,uhttpd))"
+          hook = (
+              "define Build/Prepare\n"
+              "\t$(call Build/Prepare/Default)\n"
+              "\tpython3 $(TOPDIR)/../realip/scripts/apply_patch.py \"$(PKG_BUILD_DIR)\" \"$(CURDIR)\"\n"
+              "endef\n\n"
+          )
+          if text.count(anchor) != 1:
+              raise SystemExit("Cannot locate uhttpd build anchor")
+          text = text.replace(anchor, hook + anchor, 1)
+          p.write_text(text)
+          PY
+          set -o pipefail
+          make package/network/services/uhttpd/prepare V=s -j1 2>&1 | tee ../realip/artifacts/prepare.log
+          SOURCE_DIR="$(find build_dir -maxdepth 3 -type d -name 'uhttpd-*' -print -quit)"
+          test -n "$SOURCE_DIR"
+          grep -Fq 'client_update_real_ip' "$SOURCE_DIR/client.c"
+          grep -Fq 'config_get_bool realip_enabled "$cfg" realip_enabled 0' package/network/services/uhttpd/files/uhttpd.init
+          grep -Fq "option realip_enabled '0'" package/network/services/uhttpd/files/uhttpd.config
+          make package/network/services/uhttpd/compile V=s -j1 2>&1 | tee ../realip/artifacts/build.log
+
+      - name: Verify APK package architecture and contents
+        working-directory: openwrt
+        run: |
+          set -eu
+          find bin -type f -name 'uhttpd*.apk' -print
+          test -n "$(find bin -type f -name 'uhttpd-*.apk' -print -quit)"
+          mkdir -p ../realip/artifacts
+          find bin -type f -name 'uhttpd*.apk' -exec cp -t ../realip/artifacts/ {} +
+          ls -l ../realip/artifacts/*.apk
+          APK="$(find ../realip/artifacts -maxdepth 1 -name 'uhttpd-*.apk' -print -quit)"
+          CHECK_DIR=../realip/artifacts/package-check
+          mkdir -p "$CHECK_DIR"
+          tar -xzf "$APK" -C "$CHECK_DIR"
+          grep -qx 'pkgname = uhttpd' "$CHECK_DIR/.PKGINFO"
+          grep -qx 'arch = aarch64_cortex-a53' "$CHECK_DIR/.PKGINFO"
+          grep -Fq "option realip_enabled '0'" "$CHECK_DIR/etc/config/uhttpd"
+          grep -Fq 'config_get_bool realip_enabled "$cfg" realip_enabled 0' "$CHECK_DIR/etc/init.d/uhttpd"
+          strings "$CHECK_DIR/usr/sbin/uhttpd" | grep -F 'invalid trusted proxy address'
+          strings "$CHECK_DIR/usr/sbin/uhttpd" | grep -F 'x-forwarded-for'
+          strings "$CHECK_DIR/usr/sbin/uhttpd" | grep -F 'x-real-ip'
+          grep -Fq 'config_list_foreach "$cfg" set_real_ip_from' "$CHECK_DIR/etc/init.d/uhttpd"
+          echo 'OK: packaged uhttpd APK, init and default config verified'
+          sha256sum ../realip/artifacts/*.apk
+
+      - name: Upload APK packages and build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: uhttpd-realip-apk-25.12
+          path: |
+            realip/artifacts/*.apk
+            realip/artifacts/build.log
+            realip/artifacts/prepare.log
+            realip-host-tools.log
+            realip-toolchain.log
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Publish release with APK packages
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          TAG="uhttpd-realip-25.12-apk-r${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" realip/artifacts/*.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "uhttpd RealIP APK for OpenWrt 25.12+ ($TAG)" \
+            --notes "uhttpd with trusted X-Real-IP, built against OpenWrt openwrt-25.12 (aarch64_cortex-a53, .apk for apk package manager). Install: apk add --allow-untrusted ./<file>.apk"
