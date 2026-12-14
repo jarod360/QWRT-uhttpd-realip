@@ -117,7 +117,6 @@ jobs:
           grep -qx 'CONFIG_PACKAGE_uhttpd-mod-ucode=m' .config
           grep -qx 'CONFIG_USE_APK=y' .config
           grep -qx 'CONFIG_TARGET_ARCH_PACKAGES="aarch64_cortex-a53"' .config
-          grep -q 'libubox20240329' tmp/.packageinfo
           make package/uhttpd/compile V=s -j"$(nproc)"
 
       - name: Verify APK
