@@ -78,7 +78,7 @@ jobs:
           python3 - <<'PYEOF'
           from pathlib import Path
           import re
-          mk = Path("feeds/base/package/libs/libubox/Makefile")
+          mk = Path("feeds/base/libs/libubox/Makefile")
           t = mk.read_text()
           subs = [
               (r"^PKG_SOURCE_DATE:=.*$", "PKG_SOURCE_DATE:=2025-07-23"),
@@ -96,7 +96,7 @@ jobs:
           print("libubox pinned to 2025-07-23, ABI 20240329")
           PYEOF
           grep -E '^PKG_(SOURCE_DATE|SOURCE_VERSION|ABI_VERSION)' \
-            feeds/base/package/libs/libubox/Makefile
+            feeds/base/libs/libubox/Makefile
           ./scripts/feeds install libcrypt-compat ustream-ssl \
             libubox libblobmsg-json libjson-script libjson-c \
             libubus liblua libucode
