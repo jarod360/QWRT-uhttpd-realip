@@ -75,6 +75,28 @@ jobs:
         working-directory: sdk
         run: |
           ./scripts/feeds update base packages
+          python3 - <<'PYEOF'
+          from pathlib import Path
+          import re
+          mk = Path("feeds/base/package/libs/libubox/Makefile")
+          t = mk.read_text()
+          subs = [
+              (r"^PKG_SOURCE_DATE:=.*$", "PKG_SOURCE_DATE:=2025-07-23"),
+              (r"^PKG_SOURCE_VERSION:=.*$",
+               "PKG_SOURCE_VERSION:=49056d178f42da98048a5d4c23f83a6f6bc6dd80"),
+              (r"^PKG_MIRROR_HASH:=.*$",
+               "PKG_MIRROR_HASH:=51b48648a3a64eed74bcb1ab352aaad6ef7679a574df4445d2914b990aba5bbf"),
+              (r"^PKG_ABI_VERSION:=.*$", "PKG_ABI_VERSION:=20240329"),
+          ]
+          for pat, rep in subs:
+              t, n = re.subn(pat, rep, t, count=1, flags=re.M)
+              if n != 1:
+                  raise SystemExit(f"Could not pin libubox: {pat}")
+          mk.write_text(t)
+          print("libubox pinned to 2025-07-23, ABI 20240329")
+          PYEOF
+          grep -E '^PKG_(SOURCE_DATE|SOURCE_VERSION|ABI_VERSION)' \
+            feeds/base/package/libs/libubox/Makefile
           ./scripts/feeds install libcrypt-compat ustream-ssl \
             libubox libblobmsg-json libjson-script libjson-c \
             libubus liblua libucode
@@ -95,6 +117,7 @@ jobs:
           grep -qx 'CONFIG_PACKAGE_uhttpd-mod-ucode=m' .config
           grep -qx 'CONFIG_USE_APK=y' .config
           grep -qx 'CONFIG_TARGET_ARCH_PACKAGES="aarch64_cortex-a53"' .config
+          grep -q 'libubox20240329' tmp/.packageinfo
           make package/uhttpd/compile V=s -j"$(nproc)"
 
       - name: Verify APK
