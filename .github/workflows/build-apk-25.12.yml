@@ -58,10 +58,24 @@ jobs:
           )
           if text.count(anchor) != 1:
               raise SystemExit("Cannot locate uhttpd build anchor")
-          p.write_text(text.replace(anchor, hook + anchor, 1))
-          print("RealIP hook injected; SDK package version unchanged")
+          text = text.replace(anchor, hook + anchor, 1)
+          import re
+          text, nd = re.subn(r"^PKG_SOURCE_DATE:=.*$", "PKG_SOURCE_DATE:=2026-08-03", text, count=1, flags=re.M)
+          text, nv = re.subn(r"^PKG_SOURCE_VERSION:=.*$", "PKG_SOURCE_VERSION:=60f64bec40c8113cf09815ec377761b1f4f95f22", text, count=1, flags=re.M)
+          if nd != 1 or nv != 1:
+              raise SystemExit("Could not pin uhttpd source revision")
+          text = "\n".join(line for line in text.splitlines()
+                           if not line.startswith("PKG_MIRROR_HASH:=")) + "\n"
+          p.write_text(text)
+          print("RealIP hook injected; uhttpd source pinned to 2026-08-03/60f64bec")
           PY
           grep -E '^PKG_(VERSION|RELEASE|SOURCE)' sdk/package/uhttpd/Makefile || true
+
+      - name: Install uhttpd dependencies from SDK feeds
+        working-directory: sdk
+        run: |
+          ./scripts/feeds update base packages
+          ./scripts/feeds install libubox libubus lua ucode
 
       - name: Build uhttpd APK with SDK
         working-directory: sdk
@@ -73,6 +87,7 @@ jobs:
           CONFIG_PACKAGE_uhttpd-mod-ucode=m
           EOF
           make defconfig
+          grep -qx 'CONFIG_PACKAGE_uhttpd=m' .config
           grep -qx 'CONFIG_USE_APK=y' .config
           grep -qx 'CONFIG_TARGET_ARCH_PACKAGES="aarch64_cortex-a53"' .config
           make package/uhttpd/compile V=s -j"$(nproc)"
